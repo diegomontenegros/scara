@@ -64,11 +64,10 @@
     <link name="base_link" />
         <!-- Base -->
 
-
     <joint name="base_principal_joint" type="fixed">
         <parent link="base_link"/>
         <child link="base_principal_link"/>
-        <origin xyz="0 0 ${baselz/2}" rpy="0 0 0"/>
+        <origin xyz="-${(baselx/2)-0.04} 0 ${baselz/2}" rpy="0 0 0"/>
     </joint>
 
     <link name="base_principal_link">
@@ -99,15 +98,13 @@
 
 
 
-
-
     <!-- Brazo 1 -->
     <joint name="brazo1_joint" type="revolute">
         <parent link="base_principal_link"/>
         <child link="brazo1_link"/>
         <origin xyz="${(baselx/2)-0.04} 0 ${baselz/2}" rpy="0 0 0"/>
         <axis xyz="0 0 1"/>
-        <limit effort="1" lower="-${pi/2}" upper="${pi/2}" velocity="1"/>
+        <limit effort="1" lower="-${pi}" upper="${pi}" velocity="1"/>
         <dynamics damping="1" friction="1"/> 
     </joint>
     
@@ -151,15 +148,35 @@
         <child link="brazo2_link"/>
         <origin xyz="${(bra1lx-0.023-0.034)} 0 ${bra1lz}" rpy="0 0 0"/>
         <axis xyz="0 0 1"/>
-        <limit effort="1" lower="-${pi/2}" upper="${pi/2}" velocity="1"/>
+        <limit effort="1" lower="-${pi}" upper="${pi}" velocity="1"/>
         <dynamics damping="1" friction="1"/> 
 
     </joint>
 
-    <xacro:brazo_macro p_name="brazo2_link"
-                       p_xlength="${bra2lx}"
-                       p_ylength="${bra2ly}"
-                       p_zlength="${bra2lz}" />
+    <link name="brazo2_link">
+        <visual>
+            <geometry>
+                <box size="${bra2lx} ${bra2ly} ${bra2lz}"/>
+            </geometry>
+            <origin xyz="${(bra2lx/2)-0.015} 0 ${bra2lz/2}" rpy="0 0 0"/>
+            <material name="red">
+                <color rgba="0.5 0 00 1"/>
+            </material>
+        </visual>
+
+        <inertial>
+            <mass value="1"/>
+            <origin xyz="0 0 0" rpy="0 0 0"/>
+            <inertia ixx="1" ixy="0" ixz="0" iyy="1" iyz="0" izz="1"/>
+        </inertial>
+
+        <collision>
+            <geometry>
+                <box size="${bra2lx} ${bra2ly} ${bra2lz}"/>
+            </geometry>
+            <origin xyz="0 0 ${bra2lz/2}" rpy="0 0 0"/>
+        </collision>
+    </link>
 
   
 
@@ -170,7 +187,7 @@
         <child link="prismatic_link"/>
         <origin xyz="${(bra2lx-0.015)} 0 ${bra2lz}" rpy="0 0 0"/>
         <axis xyz="0 0 1"/>
-        <limit effort="1" lower="-${pi/2}" upper="${pi/2}" velocity="1"/>
+        <limit effort="10" lower="-0.05" upper="0.05" velocity="0.05"/>
         <dynamics damping="1" friction="1"/> 
 
     </joint>

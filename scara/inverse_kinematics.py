@@ -1,11 +1,9 @@
 import rclpy
 from rclpy.node import Node
 from geometry_msgs.msg import Twist
-from geometry_msgs.msg import PoseStamped
 from rclpy.qos import QoSProfile
 import math
 import numpy as np
-from icecream import ic
 from sensor_msgs.msg import JointState # referencia
 
 
@@ -35,7 +33,7 @@ class ScaraInverseKinematics(Node):
 
         # ---- Pub/Sub ----
         qos = QoSProfile(depth=10)
-        self.create_subscription(Twist, 'twist_mux_out', self._desired_pos_callback, qos)
+        self.create_subscription(Twist, 'desired_points', self._desired_pos_callback, qos)
         
         
         self.publisher_inv_kin = self.create_publisher(Twist, 'inv_kin', qos)
@@ -55,8 +53,6 @@ class ScaraInverseKinematics(Node):
         px, py are the desired end-effector positions (in cm)
         th1, th2 are the resulting joint variables (angles in rad)
         """
-        ic(self.px, self.py)
-        ic(self.l1, self.l2)
     
         r = np.sqrt(np.power(self.px,2) + np.power(self.py,2))
         d = (np.power(r,2) - np.power(self.l1,2) - np.power(self.l2,2))/(2*self.l1*self.l2)
@@ -82,29 +78,14 @@ class ScaraInverseKinematics(Node):
         Converts input from mm to cm for x,y and keeps z in mm
         """
         # Convert from mm to cm for x and y coordinates
-        self.px = msg.linear.x * 100.0  # m to cm
-        self.py = msg.linear.y * 100.0  # m to cm
-        self.pz = msg.linear.z * 100.0        # keep z in cm
+        self.px = msg.linear.x # recibe del Twist el dato en mm
+        self.py = msg.linear.y # recibe del Twist el dato en mm
+        self.pz = msg.linear.z # recibe del Twist el dato en mm
         
         self.get_logger().debug(f'Received desired position: x={self.px:.2f}cm, y={self.py:.2f}cm, z={self.pz:.2f}mm')
         
         if not self.flag:
             self.flag = True
-
-    def _desired_pos_callback_stm(self, msg: PoseStamped):
-            """
-            Callback for desired position topic
-            Converts input from mm to cm for x,y and keeps z in mm
-            """
-            # Convert from mm to cm for x and y coordinates
-            self.px = msg.pose.position.x * 100.0  # m to cm
-            self.py = msg.pose.position.y * 100.0  # m to cm
-            self.pz = msg.pose.position.z * 100.0         # keep z in mm
-            
-            self.get_logger().debug(f'Received desired position: x={self.px:.2f}cm, y={self.py:.2f}cm, z={self.pz:.2f}mm')
-            
-            if not self.flag:
-                self.flag = True
 
 
     def publish_inverse_kinematics(self):
@@ -127,9 +108,9 @@ class ScaraInverseKinematics(Node):
             
             # Create and publish Twist message
             tw = Twist()
-            tw.linear.x = math.degrees(self.th1)  # Convert to degrees
-            tw.linear.y = math.degrees(self.th2)  # Convert to degrees  
-            tw.linear.z = self.pz                 # Keep z in cm
+            tw.linear.x = self.th1 
+            tw.linear.y = self.th2
+            tw.linear.z = self.pz  
             
             self.publisher_inv_kin.publish(tw)
             

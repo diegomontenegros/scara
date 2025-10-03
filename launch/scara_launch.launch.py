@@ -16,7 +16,7 @@ robot_file = 'scara_digital_twin.urdf.xacro'
 
 def generate_launch_description():
     pkg_path = os.path.join(get_package_share_path(pkg_folder))
-    default_model_path = os.path.join(pkg_path + '/models/' + robot_file)
+    default_model_path = os.path.join(pkg_path + '/model/' + robot_file)
 
     #habilita o deshabilita el GUI para modificar las articulaciones
     gui_arg = DeclareLaunchArgument(name='gui', default_value='true', choices=['true', 'false'], description='Flag to enable joint_state_publisher_gui')
@@ -43,7 +43,6 @@ def generate_launch_description():
                     parameters=[twist_mux_params],
                     remappings=[('/cmd_vel_out','/twist_mux_out')]
     )
-
     twist_mux_params2 = os.path.join(get_package_share_path(pkg_folder),'config','mux_config2.yaml')
     
     twist_mux_node2 = Node(package='twist_mux', 
@@ -51,8 +50,6 @@ def generate_launch_description():
                     parameters=[twist_mux_params2],
                     remappings=[('/cmd_vel_out','/inv_kin_mux')]
     )
-
-
     robot_state_publisher_node = Node(
         package='robot_state_publisher',
         executable='robot_state_publisher',
@@ -96,8 +93,6 @@ def generate_launch_description():
         name='dir_kinematic',
         output='screen',
     )
-
-
 
     # Launch!
     return LaunchDescription([
