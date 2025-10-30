@@ -15,6 +15,7 @@ setup(
         (os.path.join("share", package_name,'launch'), glob("launch/*.launch.py")), #
         (os.path.join("share", package_name,'model'), glob("model/*.*")), #hacer visible todo lo que este en models
         (os.path.join("share", package_name,'config'), glob("config/*.yaml")),
+        (os.path.join("share", package_name,'config'), glob("config/*.rviz")),
         (os.path.join("share", package_name,'cad_models'), glob("cad_models/*.*")),
     ],
     install_requires=['setuptools', 'numpy', 'pandas', 'ezdxf'],
@@ -32,7 +33,8 @@ setup(
             "dxf_exporter_node= scara.dxf_exporter_node:main",
             "trajectory_planner_node= scara.trajectory_planner_node:main",
             "inv_kinematics= scara.inv_kinematics:main",
-            "dir_kinematics= scara.dir_kinematics:main"
+            "dir_kinematics= scara.dir_kinematics:main",
+            "translate_teleop_node= scara.translate_teleop_node:main"
         ],
     },
 )

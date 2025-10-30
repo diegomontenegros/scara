@@ -5,23 +5,13 @@ from geometry_msgs.msg import Twist
 from rclpy.qos import QoSProfile
 import math
 import numpy as np
+from nav_msgs.msg import Path
+from geometry_msgs.msg import PoseStamped
 
 
 class ScaraDirectKinematics(Node):
     def __init__(self):
         super().__init__('direct_kinematics')
-        
-        # ---- Parameters (declare + get) ----
-        self.declare_parameter('joint1', 'brazo1_joint')
-        self.declare_parameter('joint2', 'brazo2_joint') 
-        self.declare_parameter('joint3', 'prismatic_joint')
-        self.declare_parameter('publish_rate', 50.0)      # Hz
-    
-
-        self.joint1 = self.get_parameter('joint1').get_parameter_value().string_value
-        self.joint2 = self.get_parameter('joint2').get_parameter_value().string_value
-        self.joint3 = self.get_parameter('joint3').get_parameter_value().string_value
-        self.rate_hz = float(self.get_parameter('publish_rate').value)
         
         # ---- State ----
         self.pj1 = 0.0
@@ -29,7 +19,12 @@ class ScaraDirectKinematics(Node):
         self.pj2 = 0.0
         self.vj2 = 0.0
         self.pj3 = 0.0
-        
+
+        # desired position
+        self.ideal_x = 0.0
+        self.ideal_y = 0.0
+        self.ideal_z = 0.0
+
         # ---- Transformations ----
         self.endEffector_x = 0.0
         self.endEffector_y = 0.0
@@ -40,19 +35,24 @@ class ScaraDirectKinematics(Node):
         # ---- Pub/Sub ----
         qos = QoSProfile(depth=10)
         self.create_subscription(Twist, 'actual_pos', self._scara_configuration, qos)
+        self.create_subscription(Twist, 'twist_mux_out', self.ideal_position_callback, qos)
         self.publisher_joint_states = self.create_publisher(JointState, 'joint_states', qos)
         self.publisher_final_pos = self.create_publisher(Twist, 'final_pos', qos)
-       
         
         # ---- Timer ----
-        self.last_time_joint_states = None
-        self.dt_joint_states = 1.0 / self.rate_hz
-        self.timer_joint_states = self.create_timer(self.dt_joint_states, self.publish_joint_states)
-
         self.last_time_final_pos = None
-        self.dt_final_pos = 2.0
+        self.dt_final_pos = 0.05
         self.timer_final_pos = self.create_timer(self.dt_final_pos, self.publish_final_pos)
+
         self.final_pos = Twist()
+        self.js = JointState()
+        self.js.name = ['brazo1_joint', 'brazo2_joint', 'prismatic_joint']
+        self.path_pub = self.create_publisher(Path, "scara_path", qos)
+        self.path_msg = Path()
+        self.path_msg.header.frame_id = "base_link"   
+        self.ideal_path_pub = self.create_publisher(Path, "ideal_path", qos)
+        self.ideal_path_msg = Path()
+        self.ideal_path_msg.header.frame_id = "base_link"  
 
 
     def _T_DH(self, a_ij, alpha_ij, s_i, theta_i):
@@ -103,51 +103,72 @@ class ScaraDirectKinematics(Node):
         # The message sends angular velocity in deg/s. We convert it to rad/s
         # Angular position in deg, we convert it to rad
         # Linear position in mm, we convert it to m
-        self.pj1 = math.radians(msg.linear.x)  # Joint 1 position (rad)
-        self.pj2 = math.radians(msg.linear.y)  # Joint 2 position (rad)
-        self.pj3 = msg.linear.z / 1000.0       # Joint 3 position (m)
-        self.vj1 = math.radians(msg.angular.x) # Joint 1 velocity (rad/s)
-        self.vj2 = math.radians(msg.angular.y) # Joint 2 velocity (rad/s)
-        # Joint 3 velocity is assumed always 0 (prismatic joint)       
+        self.pj1 = msg.linear.x # Joint 1 position (rad)
+        self.pj2 = msg.linear.y # Joint 2 position (rad)
+        self.pj3 = msg.linear.z
+        self.vj1 = msg.angular.x # Joint 1 velocity (rad/s)
+        self.vj2 = msg.angular.y # Joint 2 velocity (rad/s)
+        # Joint 3 velocity is assumed always 0 (prismatic joint)  
+
+    def ideal_position_callback(self, msg: Twist):
+        self.ideal_x = msg.linear.x /1000.0 # en m
+        self.ideal_y = msg.linear.y /1000.0
+        self.ideal_z = msg.linear.z /1000.0
         
     def publish_final_pos(self):
-        now = self.get_clock().now()
-        if self.last_time_final_pos is None:
-            self.last_time_final_pos = now
-            return
-
-        dt = (now - self.last_time_final_pos).nanoseconds * 1e-9
-        self.last_time_final_pos = now
-        if dt <= 0.0:
-            return
 
         self._scara_forward_kinematics()
         
         tw = Twist()
-        tw.linear.x = self.endEffector_x
-        tw.linear.y = self.endEffector_y
-        tw.linear.z = self.endEffector_z
+        tw.linear.x = self.endEffector_x * 1000.0 # en mm
+        tw.linear.y = self.endEffector_y * 1000.0 # en mm
+        tw.linear.z = self.endEffector_z * 1000.0 # en mm
         self.publisher_final_pos.publish(tw)
+
+        # Pose del efector final
+        pose = PoseStamped()
+        pose.header.stamp = self.get_clock().now().to_msg()
+        pose.header.frame_id = "base_link"  
+        pose.pose.position.x = self.endEffector_x
+        pose.pose.position.y = self.endEffector_y
+        pose.pose.position.z = -self.endEffector_z/1000.0
+        pose.pose.orientation.w = 1.0  # sin rotación (identidad)
+
+        # Añadir al Path y publicar
+        self.path_msg.poses.append(pose)
+        if len(self.path_msg.poses) > 1000:
+            self.path_msg.poses.pop(0)
+        self.path_msg.header.stamp = pose.header.stamp
+        self.path_pub.publish(self.path_msg)
+
+        # Pose del efector ideal
+        ideal_pose = PoseStamped()
+        ideal_pose.header.stamp = self.get_clock().now().to_msg()
+        ideal_pose.header.frame_id = "base_link" 
+        ideal_pose.pose.position.x = self.ideal_x
+        ideal_pose.pose.position.y = self.ideal_y
+        ideal_pose.pose.position.z = self.ideal_z
+        ideal_pose.pose.orientation.w = 1.0  # sin rotación (identidad
+
+        # Añadir al Path ideal y publicar
+        self.ideal_path_msg.poses.append(ideal_pose)
+        if len(self.ideal_path_msg.poses) > 1000:
+            self.ideal_path_msg.poses.pop(0)
+        self.ideal_path_msg.header.stamp = ideal_pose.header.stamp
+        self.ideal_path_pub.publish(self.ideal_path_msg)
+
+        self.publish_joint_states()
 
 
     def publish_joint_states(self):
         now = self.get_clock().now()
-        if self.last_time_joint_states is None:
-            self.last_time_joint_states = now
-            return
-
-        dt = (now - self.last_time_joint_states).nanoseconds * 1e-9
-        self.last_time_joint_states = now
-        if dt <= 0.0:
-            return
 
         # Publish joint_states 
-        js = JointState()
-        js.header.stamp = now.to_msg()
-        js.name = [self.joint1, self.joint2, self.joint3]
-        js.position = [self.pj1, self.pj2, -self.pj3]
-        js.velocity = [self.vj1, self.vj2, 0.0]
-        self.publisher_joint_states.publish(js)
+        
+        self.js.header.stamp = now.to_msg()
+        self.js.position = [self.pj1, self.pj2, self.pj3/1000.0]
+        self.js.velocity = [self.vj1, self.vj2, 0.0]
+        self.publisher_joint_states.publish(self.js)
 
 def main(args=None):
     rclpy.init(args=args)

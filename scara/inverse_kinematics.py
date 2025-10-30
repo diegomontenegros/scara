@@ -11,29 +11,27 @@ class ScaraInverseKinematics(Node):
     def __init__(self):
         super().__init__('scara_inverse_kinematics')
         
-        # ---- Parameters (declare + get) ----
-        self.declare_parameter('publish_rate', 50.0)      # Hz
-        self.declare_parameter('r1', 15.5)                 # Length of first arm (cm)
-        self.declare_parameter('r2', 13.0)                 # Length of second arm (cm)
+         # ---- Parameters (declare + get) ----
+        self.declare_parameter('r1', 155)                 # Length of first arm (mm)
+        self.declare_parameter('r2', 130)                 # Length of second arm (mm)
 
-        self.rate_hz = float(self.get_parameter('publish_rate').value)
         self.l1 = float(self.get_parameter('r1').value)
         self.l2 = float(self.get_parameter('r2').value)
         
         # ---- State ----
         # Desired position (initially in mm, converted to cm for calculations)
-        self.px = 0.0  # cm
-        self.py = 0.0  # cm
+        self.px = 0.0  # mm
+        self.py = 285  # mm
         self.pz = 0.0  # mm (no conversion needed for z)
         
         # Output joint configuration
         self.th1 = 0.0  # rad
         self.th2 = 0.0  # rad
-        self.flag = False 
+        self.flag = False
 
         # ---- Pub/Sub ----
         qos = QoSProfile(depth=10)
-        self.create_subscription(Twist, 'desired_points', self._desired_pos_callback, qos)
+        self.create_subscription(Twist, 'twist_mux_out', self._desired_pos_callback, qos)
         
         
         self.publisher_inv_kin = self.create_publisher(Twist, 'inv_kin', qos)
@@ -41,11 +39,10 @@ class ScaraInverseKinematics(Node):
         
         # ---- Timer ----
         self.last_time = None
-        self.dt = 1.0/self.rate_hz
-        self.timer = self.create_timer(self.dt, self.publish_inverse_kinematics)
+        self.dt = 0.05
         
         self.get_logger().info(f'SCARA Inverse Kinematics node started')
-        self.get_logger().info(f'Robot parameters: r1={self.l1}cm, r2={self.l2}cm')
+        self.get_logger().info(f'Robot parameters: r1={self.l1}mm, r2={self.l2}mm')
 
     def _2r_inverse_kinematics(self):
         """
@@ -56,9 +53,12 @@ class ScaraInverseKinematics(Node):
     
         r = np.sqrt(np.power(self.px,2) + np.power(self.py,2))
         d = (np.power(r,2) - np.power(self.l1,2) - np.power(self.l2,2))/(2*self.l1*self.l2)
-        
         theta_2 = -np.arctan2(np.sqrt(1 - np.power(d,2)),d)
         theta_1 = np.arctan2(self.py,self.px) - np.arctan2(np.sin(theta_2)*self.l2,(self.l1 + np.cos(theta_2)*self.l2))
+
+        if theta_1 < -math.pi/2 or theta_1 > math.pi/2:
+            theta_2 = np.arctan2(np.sqrt(1 - np.power(d,2)),d)
+            theta_1 = np.arctan2(self.py,self.px) - np.arctan2(np.sin(theta_2)*self.l2,(self.l1 + np.cos(theta_2)*self.l2))
 
 
         # now = self.get_clock().now()
@@ -68,9 +68,13 @@ class ScaraInverseKinematics(Node):
         # js.position = [theta_1, theta_2, 0.]
         # # js.velocity = [w_l, w_r]
         # self.pub_js.publish(js)
+        
+        if (theta_1 is not None and theta_2 is not None
+            and not np.isnan(theta_1) and not np.isnan(theta_2)
+            and theta_2 <= math.pi*2/3 and theta_2 >= -math.pi*2/3):
 
-        self.th1 = theta_1
-        self.th2 = theta_2
+            self.th1 = theta_1
+            self.th2 = theta_2
         
     def _desired_pos_callback(self, msg: Twist):
         """
@@ -87,11 +91,6 @@ class ScaraInverseKinematics(Node):
         if not self.flag:
             self.flag = True
 
-
-    def publish_inverse_kinematics(self):
-        """
-        Timer callback to compute and publish inverse kinematics
-        """
         now = self.get_clock().now()
         if self.last_time is None:
             self.last_time = now

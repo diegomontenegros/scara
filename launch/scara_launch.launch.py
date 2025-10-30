@@ -1,6 +1,7 @@
 import os
 
 from ament_index_python.packages import get_package_share_path
+from ament_index_python.packages import get_package_share_directory
 
 from launch import LaunchDescription
 from launch_ros.actions import Node
@@ -15,7 +16,7 @@ pkg_folder = 'scara'
 robot_file = 'scara_digital_twin.urdf.xacro'
 
 def generate_launch_description():
-    pkg_path = os.path.join(get_package_share_path(pkg_folder))
+    pkg_path = get_package_share_directory(pkg_folder)
     default_model_path = os.path.join(pkg_path + '/model/' + robot_file)
 
     #habilita o deshabilita el GUI para modificar las articulaciones
@@ -36,17 +37,19 @@ def generate_launch_description():
     # Por ejemplo, el nodo de control del robot necesita este estado para saber cómo mover las articulaciones
     # y el nodo de visualización necesita este estado para mostrar el robot en RV
     # Este nodo es el corazón del sistema de control del robot
-    twist_mux_params = os.path.join(get_package_share_path(pkg_folder),'config','mux_config.yaml')
+    twist_mux_params = os.path.join(pkg_path,'config','mux_config.yaml')
     
     twist_mux_node = Node(package='twist_mux', 
                     executable='twist_mux',
+                    name ='twist_mux_1',
                     parameters=[twist_mux_params],
                     remappings=[('/cmd_vel_out','/twist_mux_out')]
     )
-    twist_mux_params2 = os.path.join(get_package_share_path(pkg_folder),'config','mux_config2.yaml')
+    twist_mux_params2 = os.path.join(pkg_path,'config','mux_config2.yaml')
     
     twist_mux_node2 = Node(package='twist_mux', 
                     executable='twist_mux',
+                    name ='twist_mux_2',
                     parameters=[twist_mux_params2],
                     remappings=[('/cmd_vel_out','/inv_kin_mux')]
     )
@@ -63,34 +66,43 @@ def generate_launch_description():
         executable='joint_state_publisher', #publica estado de articulaciones
         condition=UnlessCondition(LaunchConfiguration('gui')) # si no se inicializa el GUI, se lanza este nodo
     )
-
     # permite modificar las articulaciones de forma manual
     joint_state_publisher_gui_node = Node(
         package='joint_state_publisher_gui',
         executable='joint_state_publisher_gui',
         name="joint_state_publisher_gui",
         condition=IfCondition(LaunchConfiguration('gui')) # en caso de que no se inicalice el GUI, no se lanza este nodo
-    )
-
+    ) 
+    rviz_parameters = os.path.join(pkg_path,'config','scara_robot.rviz')
     rviz_node = Node(
         package='rviz2',
         executable='rviz2',
+        arguments=['-d', rviz_parameters],
         name='rviz2',
         output='screen',
     )
-
-
     inverse_kinematics = Node(
         package='scara',
         executable='inverse_kinematics',
         name='inv_kinematic',
         output='screen',
     )
-
     direct_kinematics = Node(
         package='scara',
         executable='direct_kinematics',
         name='dir_kinematic',
+        output='screen',
+    )
+    translate_node = Node(
+        package='scara',
+        executable='translate_node',
+        name='translate_node',
+        output='screen',
+    )
+    translate_teleop_node = Node(
+        package='scara',
+        executable='translate_teleop_node',
+        name='translate_teleop_node',
         output='screen',
     )
 
@@ -104,5 +116,7 @@ def generate_launch_description():
         inverse_kinematics,
         twist_mux_node,
         twist_mux_node2,
-        direct_kinematics
+        direct_kinematics,
+        translate_node,
+        translate_teleop_node,
     ])

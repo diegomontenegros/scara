@@ -1,5 +1,3 @@
-#!/usr/bin/env python3
-
 import rclpy
 from rclpy.node import Node
 from geometry_msgs.msg import Point, PoseStamped, Pose
@@ -10,9 +8,8 @@ from nav_msgs.msg import Path
 import ezdxf
 import pathlib
 import math
-import tf_transformations
 import csv 
-import yaml  # Add this import at the top
+
 
 from sensor_msgs.msg import PointCloud
 from geometry_msgs.msg import Point32
@@ -21,21 +18,33 @@ class DXFParserNode(Node):
     def __init__(self):
         super().__init__('dxf_parser_node')
 
+        # Dictionary to map entity types to integers
+        self.ENTITY_TYPE_MAP = {
+            "LINE": 1,
+            "LWPOLYLINE": 2,
+            "POLYLINE": 3,
+            "ARC": 4,
+            "CIRCLE": 5,
+            "SPLINE": 6
+        }
+
         # Parameters
         self.declare_parameter('dxf_file', '/home/diego/ros2_ws_2502/src/scara/dxf/dxf_test.dxf')
         dxf_path = self.get_parameter('dxf_file').get_parameter_value().string_value
         self.get_logger().info(f"Reading DXF file: {dxf_path}")
         
-          # Publisher
+        # Publisher
         self.path_pub = self.create_publisher(Path, 'dxf_path', 10)
         self.pc_pub = self.create_publisher(PointCloud, 'dxf_pointcloud', 10)
         
-
         # Parse and publish waypoints
         self.waypoints = self.parse_dxf(dxf_path)
-        self.export_to_csv()  # <--- Export to CSV
+        self.export_to_csv()
         self.publish_waypoints()
         self.publish_pointcloud()
+
+
+
 
     def parse_dxf(self, path):
         if not pathlib.Path(path).exists():
@@ -46,39 +55,59 @@ class DXFParserNode(Node):
         msp = doc.modelspace()
 
         waypoints = []
-
+        entity_id = 0
+        
+        self.get_logger().info("Found DXF entities:")
         for e in msp:
-            if e.dxftype() == 'LINE':
+            self.get_logger().info(f"- Entity Type: {e.dxftype()}")
+            
+            entity_type = e.dxftype()
+            
+            if entity_type == 'LINE':
                 waypoints.extend([
-                    Point(x=e.dxf.start.x, y=e.dxf.start.y, z=0.0),
-                    Point(x=e.dxf.end.x, y=e.dxf.end.y, z=0.0)
+                    (e.dxf.start.x, e.dxf.start.y, 0.0, entity_type, entity_id),
+                    (e.dxf.end.x, e.dxf.end.y, 0.0, entity_type, entity_id)
                 ])
 
-            elif e.dxftype() == 'LWPOLYLINE':
+            elif entity_type == 'LWPOLYLINE':
                 for x, y, *_ in e.get_points():
-                    waypoints.append(Point(x=x, y=y, z=0.0))
-
-            elif e.dxftype() == 'ARC':
-                waypoints.extend(self._approximate_arc(
+                    waypoints.append((x, y, 0.0, entity_type, entity_id))
+            
+            elif entity_type == 'POLYLINE':
+                 for p in e.points():
+                     waypoints.append((p.x, p.y, 0.0, entity_type, entity_id))
+            
+            elif entity_type == 'ARC':
+                arc_points = self._approximate_arc(
                     e.dxf.center.x,
                     e.dxf.center.y,
                     e.dxf.radius,
                     e.dxf.start_angle,
                     e.dxf.end_angle
-                ))
+                )
+                for point in arc_points:
+                    waypoints.append((point.x, point.y, point.z, entity_type, entity_id))
                 
-            elif e.dxftype() == 'CIRCLE':
-                waypoints.extend(self._approximate_arc(
+            elif entity_type == 'CIRCLE':
+                circle_points = self._approximate_arc(
                     e.dxf.center.x,
                     e.dxf.center.y,
                     e.dxf.radius,
                     0.0,
                     360.0
-                ))
+                )
+                for point in circle_points:
+                    waypoints.append((point.x, point.y, point.z, entity_type, entity_id))
 
-            elif e.dxftype() == 'SPLINE':
-                for vec in e.flattening(0.5):  # 0.5 is the tolerance in drawing units
-                    waypoints.append(Point(x=vec.x, y=vec.y, z=0.0))
+            elif entity_type == 'SPLINE':
+                for vec in e.flattening(0.5):
+                    waypoints.append((vec.x, vec.y, 0.0, entity_type, entity_id))
+            
+            else:
+                self.get_logger().warn(f"Entity type '{e.dxftype()}' not handled. Skipping.")
+            
+            entity_id += 1
+
 
         self.get_logger().info(f"Extracted {len(waypoints)} waypoints from DXF.")
         return waypoints
@@ -100,14 +129,25 @@ class DXFParserNode(Node):
 
     def publish_waypoints(self):
         path_msg = Path()
-        path_msg.header.frame_id = "map"  # Change if needed
+        path_msg.header.frame_id = "map"
         path_msg.header.stamp = self.get_clock().now().to_msg()
 
         for i, wp in enumerate(self.waypoints):
             pose = PoseStamped()
             pose.header = path_msg.header
-            pose.pose.position = wp
-            pose.pose.orientation.w = 1.0  # Identity quaternion
+            pose.pose.position.x = wp[0]
+            pose.pose.position.y = wp[1]
+            pose.pose.position.z = wp[2]
+
+            # Guardamos entity_id y type en orientation
+            entity_type = wp[3]
+            entity_id = wp[4]
+
+            pose.pose.orientation.x = float(entity_id)  
+            pose.pose.orientation.y = float(self.ENTITY_TYPE_MAP.get(entity_type, 0))  
+            pose.pose.orientation.z = 0.0  
+            pose.pose.orientation.w = 1.0  
+
             path_msg.poses.append(pose)
 
         self.get_logger().info(f"Publishing path with {len(path_msg.poses)} poses.")
@@ -120,22 +160,20 @@ class DXFParserNode(Node):
         pc.header.stamp = self.get_clock().now().to_msg()
 
         for wp in self.waypoints:
-            pc.points.append(Point32(x=wp.x/10., y=wp.y/10., z=wp.z/10.))  # Convert mm to meters
+            pc.points.append(Point32(x=wp[0]/10.0, y=wp[1]/10.0, z=wp[2]/10.0))
             
-
         self.pc_pub.publish(pc)
 
     def export_to_csv(self, filename='/home/diego/ros2_ws_2502/src/scara/csv/dxf_waypoints.csv'):
         try:
             with open(filename, mode='w', newline='') as file:
                 writer = csv.writer(file)
-                writer.writerow(['x', 'y', 'z'])  # Header
+                writer.writerow(['x', 'y', 'z', 'entity_type', 'entity_id']) # Header with 'entity_id' column
                 for point in self.waypoints:
-                    writer.writerow([point.x, point.y, point.z])
+                    writer.writerow([point[0], point[1], point[2], point[3], point[4]]) # NEW: Writing all columns
             self.get_logger().info(f"Waypoints exported to CSV at: {filename}")
         except Exception as e:
             self.get_logger().error(f"Failed to write CSV: {e}")
-
 
 
 def main(args=None):

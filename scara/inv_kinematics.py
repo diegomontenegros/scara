@@ -52,7 +52,7 @@ class ScaraInverseKinematics(Node):
         
         # ---- Timer ----
         self.last_time = None
-        self.dt = 0.05
+        self.dt = 0.025
         self.timer = self.create_timer(self.dt, self.publish_inverse_kinematics)
         
         self.get_logger().info(f'SCARA Inverse Kinematics node started')

@@ -1,4 +1,4 @@
-twist_mux:
+twist_mux_1:
   ros__parameters:
     topics:
       teleop:
@@ -9,3 +9,7 @@ twist_mux:
         topic   : /goal_pose_twist
         timeout : 0.5
         priority: 50
+      desired_points:
+        topic   : /desired_points
+        timeout : 0.5
+        priority: 150
